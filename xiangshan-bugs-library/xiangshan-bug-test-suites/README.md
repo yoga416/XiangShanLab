@@ -19,7 +19,7 @@
 
 预编译 emulator 单个约 285–356 MiB，超过 GitHub 100 MiB 单文件限制，因此不进入 Git 仓库，改由 GitHub Release 托管：
 
-- Release: <https://github.com/yoga416/XiangShanLab/releases/tag/bug-test-suites-34cases-emulators>
+- Release: <https://github.com/OpenXiangShan/XiangShanLab/releases/tag/bug-test-suites-34cases-emulators>
 - 34 个用例路径对应 24 个唯一 emulator 文件（按 SHA256 去重），合计 6.41 GiB
 - 清单：`manifest.tsv`，字段为 `issue_path`、`emulator_file`、`asset_name`、`sha256`
 - 恢复目标：`<issue_path>/artifacts/emulator/<emulator_file>`

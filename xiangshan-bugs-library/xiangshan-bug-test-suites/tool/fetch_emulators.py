@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-DEFAULT_REPO = "yoga416/XiangShanLab"
+DEFAULT_REPO = "OpenXiangShan/XiangShanLab"
 DEFAULT_TAG = "bug-test-suites-34cases-emulators"
 MANIFEST_COLUMNS = ["issue_path", "emulator_file", "asset_name", "sha256"]
 CHUNK_SIZE = 1024 * 1024
