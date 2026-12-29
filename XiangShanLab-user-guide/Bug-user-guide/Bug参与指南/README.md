@@ -1,14 +1,14 @@
 # 香山 Bug 参与指南
 
-在 XiangShanLab 中，Bug 分析任务以 `[TASK]` 开头，带有 `bug-task` 标签。认领后，你需要在香山缺陷版本上复现问题，分析 RTL 根因，并调查现有 ACT4 测试能否检出同一错误。
+先[创建与认领 Bug 分析任务](#认领-bug)，再按下表开展分析。完整流程见 [#5943 实战教程](../issue-5943/README.md)。
 
-> 完整走一遍流程可参考实战教程：[香山 Issue #5943：从认领任务到提交 Bug 分析 PR](../issue-5943/README.md)。
-
-[指南首页](../README.md) · [三份分析材料](#41-整理-010203-三份材料) · [ACT4 社区参与指南「把真实缺陷变成测试用例」](../../ACT4-user-guide/ACT4-社区参与指南/README.md#3-把真实缺陷变成测试用例)
+**现有 ACT4 用例能否在香山缺陷版本上触发同一个 Bug？** 如果能触发，还要看用例的自检能否发现这个错误。
 
 <a id="工作流程"></a>
 
-![Bug 分析流程：认领任务、复现缺陷、调查 ACT4 覆盖、提交分析 PR，再用 /complete #交付PR号 申请验收。PR 通过验收并合并后，机器人关闭任务单。如需补测，香山团队另发 TODO 任务。](../../ACT4-user-guide/ACT4-社区参与指南/assets/act4-bug-flow.png)
+|  [复现历史 Bug](#复现历史-bug)  |                [扩展测试场景](#扩展测试场景)                |          [对照 ACT4](#对照-act4)          |
+| :----------------------------: | :--------------------------------------------------------: | :--------------------------------------: |
+| 定位缺陷版本，在香山上复现错误 | [形式化描述触发条件](#触发条件的形式化描述)，组合出多种场景 | 核对测试计划、覆盖点和用例，实测能否触发 |
 
 <a id="认领-bug"></a>
 
@@ -30,7 +30,7 @@
 
 1. 看到 `bug-task/available` 标签后，在 XiangShanLab 任务单下单独评论 `/assign`。
 2. 由原发布人单独评论 `/confirm`。**自己发布、自己认领时**，等机器人列出你的账号为申请人后，再由你发送这条评论。
-3. 确认 **Assignees** 中有你的账号，查看机器人给出的截止时间，并在认领后 **12 小时内**[确认质押](../../task-participation.md#2-在任务下申请认领)。接下来按第 2–5 步复现缺陷、分析覆盖情况、提交 PR 并申请验收。
+3. 确认 **Assignees** 中有你的账号，查看机器人给出的截止时间，并在认领后 **12 小时内**[确认质押](../../task-participation.md#2-在任务下申请认领)。接下来[复现历史 Bug](#复现历史-bug)、[扩展测试场景](#扩展测试场景)，再[对照 ACT4](#对照-act4)。
 
 **Bug 分析和 ACT4 补测分别认领、独立验收。** 想直接参与补测，可[认领已有的 TODO 任务](../../ACT4-user-guide/ACT4-社区参与指南/README.md#认领-todo)。
 
@@ -42,109 +42,177 @@
 
 > 已有人申请或认领时，请先退领。直接关闭任务单，机器人会自动重新打开。
 
+<a id="第-2-步复现缺陷"></a>
 <a id="1-复现-bug-并分析波形"></a>
-<a id="2-分析-rtl-根因"></a>
 
-## 第 2 步：复现缺陷
+## 复现历史 Bug
 
-查看任务单或相关 Issue 中的复现用例。**如果没有现成的复现用例，请根据问题描述构造一个最小测试用例。** 编译缺陷版本 emu 和复现缺陷的完整命令见 [#5943 实战教程第 2 步](../issue-5943/README.md#第-2-步复现缺陷)；没有现成用例时，第 2 步也给出构造最小测试用例的方法。
+1. **定位缺陷版本。** 从香山 Issue 的正文、评论和附件中找到提交号、处理器配置、复现程序和运行命令。记下预期结果和实际错误。
+2. **在香山上复现。** 用对应版本和配置编译 `emu`，运行原始程序。缺少现成用例时，从出错指令和初始状态构造[最小复现用例](../issue-5943/README.md#24-如果-issue-没有自带测试用例)。
+3. **明确错误的判据。** 用指令地址（PC）对齐反汇编、日志和波形，找出最早偏离预期的值。沿着 RTL 追踪这个值的来源，记录复现命令、关键日志和仍需验证的条件。
+   <a id="2-分析-rtl-根因"></a>
 
-在对应的香山版本上运行用例，记录所用的提交号、配置和实际现象。结合已有证据分析可能的原因和触发条件，注明哪些结论仍需验证。
+以[香山 #6851](https://github.com/OpenXiangShan/XiangShan/issues/6851) 为例，在提交 `e7bab53e66` 上使用单核 `KunminghuV2Config` [运行复现程序](../../../xiangshan-bugs-library/xiangshan-bug-test-suites/05_向量单元_Vector-Unit/issue-6851/README.md#快速复跑)。在场景 B 中，`vle8.v` 从 `buf` 开始加载 9 个字节。地址触发器设在 `buf+8`，应当命中元素 8（从 0 开始编号）。
+
+| 观察项                  | 预期              | 香山实测 |
+| ----------------------- | ----------------- | -------- |
+| 异常原因 `mcause`     | `3`（断点异常） | `3`    |
+| 命中元素编号 `vstart` | `8`             | `8`    |
+| 异常地址 `mtval`      | `buf+8`         | `buf`  |
+
+**触发器命中了正确的元素，`mtval` 却记录了错误的地址。** 香山用命中元素的偏移计算 `vstart`，而 `VMergeBuffer` 上报了该元素所在的 16 字节访存分组中第一个有效字节的地址。后续测试要同时检查元素编号和异常地址。详见 [#6851 复现报告](../../../xiangshan-bugs-library/xiangshan-bug-test-suites/05_向量单元_Vector-Unit/issue-6851/report/run_report.md)。
+
+## 扩展测试场景
+
+### 整理架构条件表
+
+从复现程序中提取初始状态、指令、操作数和预期结果。先固定香山版本和配置，再找出可以独立改变的条件。
+
+| 架构条件            | #6851 的复现场景                                        | 可以怎样变化                        |
+| ------------------- | ------------------------------------------------------- | ----------------------------------- |
+| 执行环境            | M 模式，`mstatus.MIE=1`，启用向量扩展和 `Sdtrig`    | 固定这些条件，便于比较各组结果      |
+| 触发器配置          | `mcontrol6`，按地址精确匹配，`action=0`（断点异常） | 触发器的加载或存储使能位随指令切换  |
+| 指令和基址          | `vle8.v`，基址为 `buf`                              | 换成 `vse8.v`，相应改用存储触发器 |
+| 向量长度和掩码      | `vl=9`，所有元素有效                                  | 缩短向量，或屏蔽部分元素            |
+| 触发地址 `tdata2` | `buf+8`                                               | 改为 `buf`，让触发器命中元素 0    |
+| 结果检查            | 发生断点异常时核对 `vstart` 和 `mtval`              | 按实际命中的元素计算预期编号和地址  |
+
+### 触发条件的形式化描述
+
+把架构条件表写成公式。左侧依次写执行环境、扩展、状态字段、操作数和指令，右侧写预期的状态变化和异常。对出错的字段，分别写出规范预期值和缺陷版本的计算结果。求出两者不同的输入范围，就能据此筛选 ACT4 用例。写法参考 [RISC-V ISA Formalization 的公式结构](https://github.com/XiangShanLab/riscv-isa-formalization/blob/1bba383374fb2aad1a476c62709d8951710a3c78/workflow.md#L60-L87)。
+
+以下分析香山 #6851 的 A、B、D、F 四个场景。每个元素占 1 字节，基址 $b$ 非零且按 16 字节对齐，9 个元素都落在同一个访存分组内。缓冲区可正常访问，只有触发器 0 启用。
+
+- $I$ 为 `vle8.v` 或 `vse8.v`。对应的 `tdata1` 配置值 $T_I$ 分别为 `0x6000000000000041` 和 `0x6000000000000042`，见[复现程序的触发器设置](../../../xiangshan-bugs-library/xiangshan-bug-test-suites/05_向量单元_Vector-Unit/issue-6851/case/programs/src/vtrig.s#L6-L14)。
+- $i$ 是 `tdata2` 指向的元素编号，地址为 $b+i$。有效元素集合为 $S=\{k\in\{0,\ldots,8\}\mid \mathrm{vm}=1\lor v_0[k]=1\}$。不使用掩码时 `vm=1`，使用掩码时只访问 `v0` 对应位为 1 的元素。
+
+**（VLE8.0 / VSE8.0）向量状态关闭。** 此时执行目标指令会引发非法指令异常。
+
+$$
+\begin{aligned}
+& \mathrm{Priv}=\mathrm{M}\\
+& \land\ \mathrm{impl}(\mathrm{V})\\
+& \land\ \mathrm{mstatus.VS}=\mathrm{Off}(0)\\
+& \land\ \mathrm{instr}=I
+\end{aligned}
+\longrightarrow
+\{\, \mathrm{exception}=\{\mathrm{IllegalInstruction}(2)\} \,\}
+$$
+
+**（VLE8.1 / VSE8.1）地址触发器命中有效元素。** 撇号表示进入异常处理程序时的预期值。这里取 `mtval` 报告非零地址的分支，此时它应指向引发断点的元素。
+
+$$
+\begin{aligned}
+& \mathrm{Priv}=\mathrm{M}\\
+& \land\ \mathrm{impl}(\mathrm{V})\\
+& \land\ \mathrm{impl}(\mathrm{Sdtrig})\\
+& \land\ \mathrm{mstatus.VS}\ne\mathrm{Off}(0)\\
+& \land\ \mathrm{mstatus.MIE}=1\\
+& \land\ (\mathrm{SEW},\mathrm{LMUL})=(8,4)\\
+& \land\ (\mathrm{vl},\mathrm{vstart})=(9,0)\\
+& \land\ \mathrm{tdata1}=T_I\\
+& \land\ x[rs1]=b\\
+& \land\ (b>0\land b\bmod 16=0)\\
+& \land\ \mathrm{tdata2}=b+i\\
+& \land\ i\in S\\
+& \land\ \mathrm{instr}=I
+\end{aligned}
+\longrightarrow
+\{\, \begin{gathered}
+\mathrm{mcause}'=3,\ \mathrm{vstart}'=i,\\
+\mathrm{mtval}'=b+i,\\
+\mathrm{exception}=\{\mathrm{Breakpoint}(3)\}
+\end{gathered} \,\}
+$$
+
+**哪些输入能暴露这个 Bug？** 把上式左侧条件记作 $P$。当 $i\in S$ 时，令 $j=\min S$ 表示首个有效元素。香山缺陷版本把 $b+j$ 写入 `mtval`。只有 $j<i$ 时，这个地址才与预期的 $b+i$ 不同。
+
+$$
+\begin{aligned}
+\mathrm{Candidate}_{6851} &\iff P \land (j<i)\\
+\mathrm{Reproduced}_{6851} &\iff \mathrm{Candidate}_{6851}\\
+&\quad \land\ (\mathrm{mcause},\mathrm{vstart},\mathrm{mtval})_{\mathrm{obs}}=(3,i,b+j)
+\end{aligned}
+$$
+
+用 $\mathrm{Candidate}_{6851}$ 筛选 ACT4 输入，用 $\mathrm{Reproduced}_{6851}$ 核对目标指令的异常日志。下标 $\mathrm{obs}$ 表示实际读到的值。若元素 $i$ 被屏蔽，则 $i\notin S$，该输入不满足触发条件。
+
+<details>
+<summary>公式依据（RISC-V ISA v20260120 和 Debug v1.0）</summary>
+
+- 向量状态和异常时的元素编号见卷 I [§31.3.2 Vector Context Status in mstatus，手册第 280 页，PDF 第 299 页](https://docs.riscv.org/reference/isa/v20260120/_attachments/riscv-unprivileged.pdf#page=299) 和 [§31.17 Exception Handling，手册第 369 页，PDF 第 388 页](https://docs.riscv.org/reference/isa/v20260120/_attachments/riscv-unprivileged.pdf#page=388)。
+- 异常编号和非零 `mtval` 的含义见卷 II [§3.1.15 Machine Cause (mcause) Register，表 16，手册第 50 页，PDF 第 57 页](https://docs.riscv.org/reference/isa/v20260120/_attachments/riscv-privileged.pdf#page=57) 和 [§3.1.16 Machine Trap Value (mtval) Register，手册第 52 页，PDF 第 59 页](https://docs.riscv.org/reference/isa/v20260120/_attachments/riscv-privileged.pdf#page=59)。
+- 向量访存的逐元素匹配和触发地址见 Sdtrig [§5.1.5.2 Combined Accesses](https://docs.riscv.org/reference/debug/v1.0/Sdtrig.html#5-1-5-2-combined-accesses) 和 [Match Control Type 6](https://docs.riscv.org/reference/debug/v1.0/Sdtrig.html#csr-mcontrol6)。
+
+</details>
+
+### 组合出多种场景
+
+以能复现错误的场景 B 为基准，分别改变触发地址、掩码和访存类型。下表选取 [#6851 复现程序](../../../xiangshan-bugs-library/xiangshan-bug-test-suites/05_向量单元_Vector-Unit/issue-6851/case/programs/src/vtrig.s#L56-L67)中的四组实测结果，均为 `vl=9`。
+
+| 场景                  | 指令和掩码                | 触发地址  | 实测 `vstart` | 预期 `mtval` | 实测 `mtval` |
+| --------------------- | ------------------------- | --------- | --------------- | -------------- | -------------- |
+| A · 命中首元素       | `vle8.v`，全部有效      | `buf`   | 0               | `buf`        | `buf`        |
+| B · 命中元素 8       | `vle8.v`，全部有效      | `buf+8` | 8               | `buf+8`      | `buf`        |
+| D · 改变首个有效元素 | `vle8.v`，屏蔽元素 0–3 | `buf+8` | 8               | `buf+8`      | `buf+4`      |
+| F · 改为存储         | `vse8.v`，全部有效      | `buf+8` | 8               | `buf+8`      | `buf`        |
+
+场景 A 中 $i=j=0$，正确地址和缺陷版本上报的地址相同。B 和 F 中 $i=8$、$j=0$，实测 `mtval=buf`。D 仍命中 $i=8$，但屏蔽前四个元素后 $j=4$，实测 `mtval=buf+4`。因此 B、D、F 均满足复现判据。详见[原始运行日志](../../../xiangshan-bugs-library/xiangshan-bug-test-suites/05_向量单元_Vector-Unit/issue-6851/run/runs/vtrig-selfcheck/emu.log#L3-L10)。
 
 <a id="3-调查-act4-测试覆盖"></a>
+<a id="第-3-步现有-act4-测试能检出这个缺陷吗"></a>
+<a id="对照-act4"></a>
 
-## 第 3 步：现有 ACT4 测试能检出这个缺陷吗？
+## 对照 ACT4，判断现有用例能否触发 Bug
 
-根据第 2 步的复现条件，查找 ACT4 中已有的相关测试用例，在 XiangShan 缺陷版本上[运行对应的自检 ELF](../../ACT4-user-guide/ACT4-测试运行指南.md#xiangshan)。运行命令和调查记录见 [#5943 实战教程第 3 步](../issue-5943/README.md#第-3-步现有-act4-测试能检出这个缺陷吗)。
+### 核对测试计划、覆盖点和用例
 
-- **能否触发？** 运行用例时，是否出现了第 2 步复现的同一错误？
-- **能否检出？** 出现该错误时，自检程序是否因此报告失败？
+**已有 ACT4 用例曾触发香山 #6851。** [原始 Issue](../../../xiangshan-bugs-library/xiangshan-bugs-src/issue-6851/description.md#additional-context) 记载，报告者通过 `vector_accesses` 和 `vector_mask` 测试发现了这个问题。复现程序中的场景 B 就来自失败的 ACT 用例。
 
-记录 ACT4 版本、配置、已检查的用例和运行结果。根据调查范围给出以下三种结论之一。
+要确认自己使用的版本覆盖了哪些场景，先记下 ACT4 提交号和目标配置，再逐项核对。下面以提交 `4e220367` 的 `SdtrigSm` 为例。
 
-- **已检出**：已有用例触发了同一错误，自检程序因此报告失败。附上失败位置和关键日志，进入第 4 步。
-- **证据不足**：例如，抽查的用例均通过，但尚未确认是否触发了同一错误。写明还需验证的条件，继续调查。
-- **确认漏测**：调查范围内的相关用例都缺少必要的触发条件，或所有触发同一错误的用例都通过了自检。写明缺少的输入条件或检查项。可参考第 4 步的香山 #5943 示例。
+| 核对内容 | 在哪里查                                                                                                                                                                                       | 以场景 B 为例                                                                                                                                        |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 测试计划 | [`Sdtrig_Sm.yaml`](https://github.com/riscv/riscv-arch-test/blob/4e22036707f9218bd668a3b8a15c562259696e50/testplans/priv/Sdtrig_Sm.yaml#L139-L168)                                            | 查找向量访存触发器的匹配地址、访问长度和元素宽度。                                                                                                   |
+| 覆盖点   | [`Sdtrig_coverage.svh`](https://github.com/riscv/riscv-arch-test/blob/4e22036707f9218bd668a3b8a15c562259696e50/coverpoints/priv/Sdtrig_coverage.svh#L256-L257)                                | `cp_vector_accesses` 组合地址、长度和访存类型。`cp_vector_mask` 还区分目标元素是否被屏蔽。                                                       |
+| 具体用例 | [`Sdtrig.py` 生成器](https://github.com/riscv/riscv-arch-test/blob/4e22036707f9218bd668a3b8a15c562259696e50/generators/testgen/src/testgen/priv/extensions/Sdtrig.py#L1562-L1616)及生成的汇编 | 在 `tests/priv/SdtrigSm/SdtrigSm_vector_accesses-00.S` 中搜索 `td2_scratch8_vl_9_sew8_load`，核对 `tdata2=scratch+8`、`vl=9` 和 `vle8.v`。 |
 
-**确认漏测后**，先查找[上游已有的 Issue](https://github.com/riscv/riscv-arch-test/issues)。已有相关讨论时，直接在原 Issue 补充证据和补测建议。需要新建 Issue 时，可参考下方模板。请将上游 Issue 链接贴回 Bug 任务单。
+这里的 `scratch` 对应复现程序中的 `buf`。按同样的方法，把每个场景与生成的汇编逐一对照。
 
-### 上游补测 Issue 模板
+| 场景 | 在生成的汇编中查到的输入                                                        | 代入触发条件后的结论                                                          |
+| ---- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| A    | `td2_scratch_vl_9_sew8_load`                                                  | $i=j=0$，可作对照                                                           |
+| B    | `td2_scratch8_vl_9_sew8_load`                                                 | $j=0<i=8$，是候选加载用例                                                   |
+| D    | `SdtrigSm_vector_mask-00.S` 中，8 位元素加载使用掩码 `0xffff` 或 `0xfeff` | 前者 $j=0$，后者屏蔽了元素 8。两者都缺少 D 的组合 $j=4<i=8$（`0xfff0`） |
+| F    | `td2_scratch8_vl_9_sew8_store`                                                | $j=0<i=8$，是候选存储用例                                                   |
 
-向上游提出补测建议时，请打开 [Feature request](https://github.com/riscv/riscv-arch-test/issues/new?template=feature.yml) 表单，将 **Affected area** 设为 **Tests**，并保留标题前缀 `[Feature]`。
+### 在缺陷版本上运行 ACT4 原有用例
 
-下方模板仅供参考，你可以根据实际情况自行组织正文。若直接套用模板，请替换其余方括号中的占位内容，并删去不适用的句子。
+用复现历史 Bug 时的香山版本和配置，[运行对应的 ACT4 自检 ELF](../../ACT4-user-guide/ACT4-测试运行指南.md#xiangshan)。**先运行原有用例，保留原始输入和自检逻辑。** 如果改动输入后才复现，结果记入扩展场景，原用例的覆盖结论以改动前的运行为准。
 
-**署名为必填项。** 请在 Issue 正文末尾另起一行，填写 `--BOSC(Beijing Institute of Open Source Chip)`。
+1. **是否触发？** 对照反汇编和执行日志，确认运行到了目标指令、输入满足触发条件，并出现了同一错误。例如，若上述 `vle8.v` 触发断点时 `vstart=8`、`mtval=scratch`，而预期地址为 `scratch+8`，就重现了场景 B 的错误。
+2. **是否检出？** 如果已经触发，检查自检程序是否比较了出错的值，并因此报告失败。记录失败位置、预期值和实际值。
 
-```text
-Title: [Feature] Extend coverage for [instruction or extension] when [trigger condition]
+如果用例在到达目标指令前就失败，记录最先出现的异常。例如，该版本的[香山 CI 配置](https://github.com/riscv/riscv-arch-test/blob/4e22036707f9218bd668a3b8a15c562259696e50/config/cores/xiangshan/ci.yaml#L66-L71)因访问 `tdata3` 会引发非法指令异常而跳过了 `Sdtrig`。仅凭这类异常无法判断是否触发了向量访存的地址错误。
 
-Problem or motivation:
-I reproduced the bug reported in [XiangShan issue link] on XiangShan [commit and configuration].
-When [trigger condition], [instruction] produced [observed result].
-According to [specification section and link], [expected behavior under these conditions].
+### 记录覆盖结论
 
-I ran [test names] from ACT4 [commit] on the same XiangShan revision.
-The original tests [did / did not] trigger the same error. The self-check reported [PASS / FAIL].
-In [link to the test or generator], I found that [missing condition or check].
+| 原有用例的运行结果                         | 结论                   | 需要记录的证据                               |
+| ------------------------------------------ | ---------------------- | -------------------------------------------- |
+| 出现同一错误，自检因此失败                 | 能触发，能检出         | 用例名、出错指令 PC、实际错误和自检失败位置  |
+| 出现同一错误，自检仍通过                   | 能触发，未检出         | 错误值、实际执行的检查和遗漏的检查项         |
+| 已查范围内的用例都缺少必要条件             | 该范围内未覆盖触发场景 | 查过的测试计划、生成器、用例和缺少的输入组合 |
+| 只看到通过或失败，无法确认目标指令及其结果 | 证据不足               | 已查范围、运行受阻的位置和待核实的条件       |
 
-After changing [input or setting] to [value], I observed [result].
-The self-check reported [PASS / FAIL].
-
-Proposed solution:
-Would it make sense to extend [test suite or test plan] to cover [scenario]
-and check [observable result] against [expected value or allowed outcomes]?
-Is this scenario already covered or planned elsewhere?
-
-Additional context:
-[Link to the reproducer, relevant logs, or related test plan.]
-
---BOSC(Beijing Institute of Open Source Chip)
-```
+例如，香山 #5943 的两个 ACT4 自检 ELF 均通过。四处相关的 `vsse16.v` 都只访问一个元素（`vl=1`），而原 Bug 需要多个元素的存储异常参与比较。调查者进一步核对了生成器和相关测试计划，才确认该版本在调查范围内缺少触发场景。详见 [#5943 覆盖调查](../issue-5943/02-测试条件与ACT4覆盖调查.md#4-检查用例内容)。
 
 <a id="4-提交分析材料并申请验收"></a>
+<a id="第-4-步提交-bug-分析-pr"></a>
+<a id="41-整理-010203-三份材料"></a>
+<a id="42-提交-xiangshanlab-交付-pr"></a>
+<a id="第-5-步申请验收并跟进评审"></a>
+<a id="上游补测-issue-模板"></a>
 
-## 第 4 步：提交 Bug 分析 PR
+---
 
-### 4.1 整理 01、02、03 三份材料
-
-对照 Bug 任务单的「交付清单」，整理以下三份材料。
-
-- [ ] **01 复现与 RTL 根因分析**　记录香山版本、配置和复现结果，分析 RTL 根因。附复现用例、运行脚本、关键日志和波形分析。没有现成用例时，构造最小测试用例。
-- [ ] **02 测试条件与 ACT4 覆盖调查**　写明触发条件，在香山缺陷版本上运行对应的 ACT4 自检 ELF，分别说明能否触发、能否检出同一错误。确认漏测时，附上游 Issue 链接和已有回复。
-- [ ] **03 分析交付与 PR 提交**　汇总分析结论、证据和待验证项，记录交付 PR 链接及评审进展。
-
-将分析材料、复现程序、运行脚本、关键日志和波形分析放入机器人给出的「本单提交目录」。**本次 PR 仅限在该目录内新增或修改文件，并更新所属章节的 `VERSIONS.md`。**
-
-### 4.2 提交 XiangShanLab 交付 PR
-
-由认领人从个人 Fork 向 [OpenXiangShan/XiangShanLab](https://github.com/OpenXiangShan/XiangShanLab) 的 `master` 分支提交**一个非草稿 PR**。每个 PR 只关联一个任务。在 PR 正文中单独一行写 `Refs #任务单号`，再简述复现方法、根因分析、ACT4 覆盖结论和待验证项。
-
-以香山 #5943 为例，假设你在 XiangShanLab 认领的 Bug 任务单是 `#320`，PR 正文可以这样写。
-
-```text
-Refs #320
-
-在香山缺陷版本 f3cc750 的单核 MinimalConfig（StoreQueueSize=20、VSMergeBufferSize=8）上运行 vsse16.v，保持基址 0x19 和步长 1 不变。vl=1 时 mtval 为首元素地址 0x19；改为 vl=25 后首元素仍触发访问错误，mtval 却记录了末元素地址 0x31。
-根因指向 StoreExceptionBuffer.selectOldest 用环形 sqIdx 比较异常先后，跨 20 项队列回绕后选错最早异常；上游 PR #6108 已改为按 (robIdx, uopIdx) 比较。
-抽查的两个 ACT4 自检 ELF 均通过，但相关片段只访问单个元素（vl=1）；生成器 cp_exceptionsv_address_fault 固定 vl=1，Sv/PMP 测试计划和用例中也只有标量访存指令，现有 ACT4 无法触发多元素向量存储访问错误，结论为确认漏测。已提交上游 Issue #3497，上游回复计划在 Sv/PMP 中补充多元素用例，目前尚未实现。
-```
-
-## 第 5 步：申请验收并跟进评审
-
-在 PR 合并前，回到**原 Bug 任务单**，贴出交付 PR 链接并对照交付清单说明完成情况。再单独评论 `/complete #交付PR号` 申请验收。
-
-沿用上例，假设交付 PR 是 `#326`，请在任务单 `#320` 下单独发送这条评论。
-
-```text
-/complete #326
-```
-
-- **初检未通过时**，按机器人提示修正后，重新发送 `/complete #交付PR号`。
-- **PR 关联成功后**，请回复评审意见，在原分支补充材料，并在 03「分析交付与 PR 提交」中记录 PR 链接和评审进展。更新原 PR 后，机器人会自动复检。
-
-两位维护者批准当前版本后，任务进入「待合并」状态（`bug-task/ready`）。**PR 合并后，机器人会将任务标记为「已完成」（`bug-task/completed`）并自动关闭任务单。** 详见[Bug 分析任务验收规则](../../task-participation.md#bug-分析任务-task--bug-task)。
-
-如需提前终止，请按[退领与取消任务](#退领与取消任务)操作。
-
-如需补测，香山团队会另发 `[ACT4 TODO]` 任务。请按[《ACT4 社区参与指南》第 2 部分的 TODO 流程](../../ACT4-user-guide/ACT4-社区参与指南/README.md#2-认领计划内的测试任务)在新任务单上另行认领并完成补测。
+[指南首页](../README.md) · [三份分析材料示例](../issue-5943/README.md#41-整理-010203-三份材料) · [任务交付与验收](../../task-participation.md#bug-分析任务-task--bug-task) · [ACT4 社区指南中的补测 Issue 模板](../../ACT4-user-guide/ACT4-社区参与指南/README.md#上游补测-issue-模板)
